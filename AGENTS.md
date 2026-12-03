@@ -32,6 +32,9 @@ Don't consider work done until both pass locally.
 with `/openspec-propose`, producing `openspec/changes/<change-name>/` with
 `proposal.md`, `design.md`, `tasks.md` and delta `specs/`.
 
+Behavior-neutral editorial fixes to a main spec (e.g. splitting an over-long requirement) may be
+made directly — see "Main Spec" in `docs/CONCEPTS.md`.
+
 Compound Engineering's `/ce-plan` and `/ce-work` MUST read from that path. Don't create a
 separate brainstorm/plan document for a feature that already has an OpenSpec change
 folder — `tasks.md` is the plan.
