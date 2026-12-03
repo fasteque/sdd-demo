@@ -1,6 +1,9 @@
 services:
   mongodb:
     image: 'mongo:9.0'
+    environment:
+      # Read by spring-boot-docker-compose as the database name (it otherwise defaults to "test").
+      - 'MONGO_INITDB_DATABASE=sdddemo'
     ports:
       - '27017'
     volumes:

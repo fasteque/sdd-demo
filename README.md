@@ -43,18 +43,38 @@ that the agent is expected to classify itself into.
 
 ## Workflow
 
-| Step | Command                    | What it does                                                                                           |
-|------|----------------------------|--------------------------------------------------------------------------------------------------------|
-| 1    | `/openspec-explore`        | Think through an idea, investigate the codebase — no files created                                     |
-| 2    | `/openspec-propose`        | Creates the change and generates planning artifacts (`proposal.md`, `specs/`, `design.md`, `tasks.md`) |
-| 3    | *(review)*                 | Human reads and approves the plan before anything is built                                             |
-| 4    | `/openspec-apply-change`   | Implements the tasks, checking them off as it goes                                                     |
-| 5    | `/openspec-update-change`  | Revises the plan mid-flight if needed, keeping artifacts coherent                                      |
-| 6    | `/openspec-sync-specs`     | Merges the delta spec into the project's living spec                                                   |
-| 7    | `/openspec-archive-change` | Files the completed change away                                                                        |
+The default (Tier 2) feature flow, interleaving the two tools:
 
-See `CLAUDE.md` for the full tier definitions and how Compound Engineering's
-`/ce-*` commands interleave with this sequence.
+| Step | Command                    | What it does                                                                         |
+|------|----------------------------|--------------------------------------------------------------------------------------|
+| 1    | `/openspec-explore`        | *(optional)* Think through an idea, investigate the codebase — no files created      |
+| 2    | `/openspec-propose`        | Creates the change: `proposal.md`, `specs/`, `design.md`, `tasks.md`                 |
+| 3    | *(review)*                 | Human reads and approves the plan before anything is built                           |
+| 4    | `/ce-plan`                 | Refines the execution approach from `tasks.md` (never replaces it)                   |
+| 5    | `/ce-work`                 | Implements the tasks, checking them off as it goes                                   |
+| 6    | `/ce-code-review`          | Multi-angle review of the implementation                                             |
+| 7    | `/ce-compound`             | Captures lessons learned in `docs/solutions/`                                        |
+| 8    | `/openspec-sync-specs`     | Merges the delta spec into the project's living spec                                 |
+| 9    | `/openspec-archive-change` | Files the completed change away                                                      |
+
+`/openspec-update-change` revises the plan mid-flight, keeping artifacts coherent.
+See `AGENTS.md` for the full tier definitions (hotfix / standard / major) and rules.
+
+## Setup
+
+Agent instructions live in `AGENTS.md` (readable by any coding agent); `CLAUDE.md`
+just imports it for Claude Code.
+
+The OpenSpec skills are installed **globally** (per machine), not committed to this
+repo. After cloning, install the OpenSpec CLI and run once:
+
+```powershell
+openspec init --scope global --tools claude --no-animation --no-copilot-cloud
+```
+
+(or `openspec update` and answer Yes to set up your tools). Use `--tools` to pick
+other agents. Compound Engineering's `ce-*` skills come from its Claude Code plugin,
+enabled in `.claude/settings.json`.
 
 ## Multi-repo governance
 
@@ -87,8 +107,8 @@ a full feature once it recognized it was touching a mandatory shared contract.
 - Compound Engineering has **no cross-repo knowledge capture** yet — a learning
   written in one service's repo is invisible to another (open upstream issue,
   not yet resolved).
-- Enforcement of shared conventions is currently review-based, not mechanical —
-  no CI linting or schema validation wired up yet.
+- Enforcement of shared conventions is mostly review-based: CI runs the build,
+  tests and `openspec validate`, but no API linting against the shared contracts yet.
 - No app-level authentication — only the asset endpoints are gated, and only at
   the gateway (API key via Kong's `key-auth` plugin); the app itself trusts
   anything Kong forwards to it.
@@ -114,11 +134,14 @@ App is available at `http://localhost:8080`.
 
 ### 2. Running tests
 
-Same auto-start mechanism as above — the test JVM gets a fresh MongoDB
-automatically:
+Same auto-start mechanism as above, but the test JVM uses its own throwaway
+MongoDB from `compose.test.yaml` (separate project, no volume, so tests never
+delete your `bootRun` data), enabled by `src/test/resources/config/application.yaml`.
+Docker must be running.
 
 ```powershell
-./gradlew test
+./gradlew build                # compile + tests, as CI does
+openspec validate --all        # spec validation, as CI does
 ```
 
 ### 3. Fully containerized (app + MongoDB + Kong Gateway)

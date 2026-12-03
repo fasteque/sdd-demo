@@ -8,23 +8,40 @@
       "Bash(git diff *)",
       "Bash(git log *)",
       "Bash(git add *)",
+      "Bash(git fetch *)",
       "Bash(git check-ignore *)",
       "Bash(git symbolic-ref *)",
-      "Bash(./gradlew test *)",
-      "Bash(./gradlew build *)",
+      "Bash(./gradlew test*)",
+      "Bash(./gradlew build*)",
+      "Bash(./gradlew bootJar*)",
       "Bash(./gradlew compileKotlin*)",
       "Bash(./gradlew openApiGenerate*)",
+      "Bash(./gradlew dependencies*)",
+      "Bash(./gradlew --stop)",
+      "Bash(./gradlew.bat test*)",
+      "Bash(./gradlew.bat build*)",
+      "Bash(./gradlew.bat compileKotlin*)",
+      "Bash(./gradlew.bat openApiGenerate*)",
       "Bash(docker ps*)",
       "Bash(docker info*)",
+      "Bash(docker version*)",
+      "Bash(docker compose ps*)",
+      "Bash(docker compose logs*)",
+      "Bash(docker compose config*)",
       "Bash(openspec context*)",
       "Bash(openspec doctor*)",
       "Bash(openspec status*)",
       "Bash(openspec show*)",
       "Bash(openspec list*)",
+      "Bash(openspec spec *)",
+      "Bash(openspec diff *)",
+      "Bash(openspec instructions *)",
       "Bash(openspec validate*)",
       "Bash(openspec --version)",
       "Bash(gh pr *)",
-      "Bash(gh issue *)"
+      "Bash(gh issue *)",
+      "Bash(gh run *)",
+      "Bash(gh workflow *)"
     ],
     "ask": [
       "Bash(git commit *)",
@@ -44,6 +61,20 @@
       "Bash(git checkout -- *)",
       "Bash(git branch -D*)",
       "Bash(taskkill*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-validate.sh\"",
+            "timeout": 60
+          }
+        ]
+      }
     ]
   }
 }

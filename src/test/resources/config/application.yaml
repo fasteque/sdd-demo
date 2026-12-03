@@ -1,0 +1,11 @@
+# Test-only overrides, layered on top of src/main/resources/application.yaml
+# (classpath:/config/application.yaml takes precedence over classpath:/application.yaml).
+spring:
+  docker:
+    compose:
+      # Start a throwaway MongoDB for the test JVM (skipped in tests by default).
+      # compose.test.yaml is a separate project with no volume, so tests never
+      # delete the data bootRun keeps in compose.yaml.
+      file: compose.test.yaml
+      skip:
+        in-tests: false

@@ -1,0 +1,13 @@
+# MongoDB for the test JVM, started by spring-boot-docker-compose
+# (see src/test/resources/config/application.yaml).
+# Separate project name and no volume, so tests never touch the bootRun data in compose.yaml.
+name: sdd-demo-test
+
+services:
+  mongodb:
+    image: 'mongo:9.0'
+    environment:
+      # Read by spring-boot-docker-compose as the database name (it otherwise defaults to "test").
+      - 'MONGO_INITDB_DATABASE=sdddemo'
+    ports:
+      - '27017'

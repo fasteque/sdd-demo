@@ -36,4 +36,5 @@ references:
       id: sdd-demo-api-contracts,
       remote: "https://github.com/fasteque/sdd-demo-api-contracts.git"
     }
-skillsScope: project
+githubCopilot:
+  cloudAgent: false
