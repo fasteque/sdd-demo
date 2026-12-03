@@ -76,8 +76,10 @@ contracts.
 5. `/ce-work` — implements against that plan, checking off `tasks.md` (`[x]`) as it goes, and
    verifies (see above).
 6. `/ce-code-review` — parallel specialist review of the implementation.
-7. `/ce-compound` — capture what was learned in `docs/solutions/` (YAML frontmatter: `module`,
-   `tags`, `problem_type`) and keep `docs/CONCEPTS.md` (domain vocabulary) current.
+7. `/ce-compound` — capture what was learned in `docs/solutions/` (by category, YAML frontmatter:
+   `module`, `tags`, `problem_type`) — relevant to check when implementing or debugging in a
+   documented area — and keep `docs/CONCEPTS.md` (shared domain vocabulary) current, relevant
+   when orienting to the codebase or discussing domain concepts.
 8. `/openspec-sync-specs` — merge the delta spec into `openspec/specs/`.
 9. `/openspec-archive-change` — file the change (confirms all tasks are checked).
 10. Commit and push manually — one commit with the implementation, learnings, synced spec and

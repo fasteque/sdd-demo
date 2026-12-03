@@ -1,6 +1,8 @@
 {
   "enabledPlugins": {
-    "compound-engineering@compound-engineering-plugin": true
+    "compound-engineering@compound-engineering-plugin": true,
+    "product-management@synced": false,
+    "productivity@synced": false
   },
   "permissions": {
     "allow": [

@@ -2,7 +2,7 @@
 title: Single-sourcing conventions across CLAUDE.md and openspec/config.yaml
 date: 2026-07-15
 category: docs/solutions/conventions
-module: "docs / project configuration (CLAUDE.md, openspec/config.yaml, docs/tech-stack.md)"
+module: "docs / project configuration (CLAUDE.md, AGENTS.md, openspec/config.yaml, docs/tech-stack.md)"
 problem_type: convention
 component: documentation
 severity: low
@@ -31,7 +31,7 @@ Treat the two consumers as having fundamentally different reference mechanisms �
 
 1. **CLAUDE.md supports a real, native, mechanical import.** The `@path/to/file` syntax is a documented Claude Code feature: referenced files are recursively and automatically inlined into context at session start (up to 5 hops of recursion). This is a hard guarantee with no agent judgment involved.
 
-2. **`openspec/config.yaml`'s `context:` field has no equivalent mechanism.** YAML has no file-include syntax, and the `openspec` CLI is a separate tool (not Claude) that just echoes whatever string is in `context:` verbatim as JSON via `openspec instructions <artifact-id> --change <name> --json` (consumed by the `/openspec-propose`, `/openspec-apply-change` skills). A pointer sentence placed there ("see docs/tech-stack.md") only gets resolved because the **agent executing the OpenSpec skill** — which happens to have Read tool access and is instructed to apply `context` as a constraint — chooses to go read the referenced file. This is agent-judgment-based, not mechanical, and therefore a materially weaker guarantee than the CLAUDE.md import. It also needs to keep working for non-Claude coding agents: this repo's installed OpenSpec skills ship Cursor/Codex/Kimi plugin variants (`.cursor-plugin`, `.codex-plugin`, `.kimi-plugin` directories alongside the Claude Code skill) in addition to Claude's, so a bare pointer relies on whichever agent is acting choosing to read it — a reasonably safe bet for agentic coding tools with file-read tools, but not a hard guarantee the way `@import` is for Claude Code.
+2. **`openspec/config.yaml`'s `context:` field has no equivalent mechanism.** YAML has no file-include syntax, and the `openspec` CLI is a separate tool (not Claude) that just echoes whatever string is in `context:` verbatim as JSON via `openspec instructions <artifact-id> --change <name> --json` (consumed by the `/openspec-propose`, `/openspec-apply-change` skills). A pointer sentence placed there ("see docs/tech-stack.md") only gets resolved because the **agent executing the OpenSpec skill** — which happens to have Read tool access and is instructed to apply `context` as a constraint — chooses to go read the referenced file. This is agent-judgment-based, not mechanical, and therefore a materially weaker guarantee than the CLAUDE.md import. It also needs to keep working for non-Claude coding agents: OpenSpec installs the same skills for many agents (Cursor, Codex, Kimi and others, via `openspec init --tools`; this repo installs them globally per machine with `openspec init --scope global` rather than committing them), so a bare pointer relies on whichever agent is acting choosing to read it — a reasonably safe bet for agentic coding tools with file-read tools, but not a hard guarantee the way `@import` is for Claude Code.
 
 Given that, the applied solution:
 
@@ -50,6 +50,8 @@ Given that, the applied solution:
      Tech stack, API/style/testing/error-response conventions, and project nature:
      read docs/tech-stack.md (relative to repo root) before writing constraints for any artifact.
    ```
+
+**Current layout (since commit 8b980ea).** The agent instructions moved into an agent-neutral `AGENTS.md`, and `CLAUDE.md` is now only `@AGENTS.md` plus `@docs/tech-stack.md`. `AGENTS.md` links `docs/tech-stack.md` as a plain path, a prose pointer like `config.yaml`'s, because non-Claude agents do not follow `@` imports. So the same split still holds with three consumers: Claude Code gets the mechanical import through `CLAUDE.md`; other agents reading `AGENTS.md`, and every agent running OpenSpec skills, get a pointer they must choose to follow.
 
 ## Why This Matters
 
@@ -82,13 +84,19 @@ context: |
   Style conventions: ...
 ```
 
-**After** — single source of truth in `docs/tech-stack.md`, referenced two different ways depending on what each consumer actually supports:
+**After** — single source of truth in `docs/tech-stack.md`, referenced two different ways depending on what each consumer actually supports (shown as of commit 8b980ea):
 
 `CLAUDE.md` (mechanical import, recursively inlined by Claude Code):
 ```
-## Tech stack
+@AGENTS.md
 
 @docs/tech-stack.md
+```
+
+`AGENTS.md` (prose pointer for any agent, resolved only because the acting agent reads it):
+```
+Tech stack, API/error/testing conventions and the approved-dependency list are in
+[`docs/tech-stack.md`](docs/tech-stack.md) — **read it before writing code or specs.**
 ```
 
 `openspec/config.yaml` (prose pointer, resolved only because the acting agent reads it):
