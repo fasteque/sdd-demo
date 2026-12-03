@@ -55,4 +55,4 @@ jobs:
         run: npm install --global @fission-ai/openspec@2.3.0
 
       - name: Validate
-        run: openspec validate --all --no-interactive
+        run: openspec validate --all --strict --no-interactive

@@ -19,7 +19,7 @@ for the test JVM (so tests never wipe dev data). **Docker must be running.**
 | Compile + all tests (what CI runs)    | `./gradlew build`          |
 | Tests only                            | `./gradlew test`           |
 | Regenerate OpenAPI interfaces/models  | `./gradlew openApiGenerate` (also runs before every compile) |
-| Spec validation (what CI runs)        | `openspec validate --all` |
+| Spec validation (what CI runs)        | `openspec validate --all --strict` |
 | Shared platform conventions           | `openspec context`         |
 | Run the app                           | `./gradlew bootRun` (http://localhost:8080) |
 

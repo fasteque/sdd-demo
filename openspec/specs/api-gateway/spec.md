@@ -29,11 +29,14 @@ The system SHALL expose the app only through the gateway in the containerized de
 - **THEN** the app is only reachable from the host via the gateway's published port, and the app container's own port is not bound to a host port
 
 ### Requirement: No Traffic Policies Applied at the Gateway
-The system SHALL NOT apply any Kong plugins (rate limiting, transformation, logging, or otherwise) as part of this capability, with the sole exceptions of the `correlation-id` plugin (applied globally), the `key-auth` plugin (applied only to the asset routes, per the API key authentication requirement below), the `rate-limiting` plugin (applied only to the asset routes, per the rate limiting requirement below), and the `proxy-cache` plugin (applied only to the asset routes, per the response caching requirement below).
+The system SHALL NOT apply any Kong plugins (rate limiting, transformation, logging, or otherwise) as part of this capability, other than those listed in the "Only Documented Gateway Plugins Are Permitted" requirement.
 
 #### Scenario: Request passes through with no policy enforcement
 - **WHEN** a client sends a request to the gateway's `/health` route
 - **THEN** the request is proxied to the app without being rejected, transformed, rate-limited, cached, or logged by any Kong plugin other than the correlation-id plugin
+
+### Requirement: Only Documented Gateway Plugins Are Permitted
+The system SHALL limit the Kong plugins it applies to: `correlation-id`, applied globally; and `key-auth`, `rate-limiting`, and `proxy-cache`, each applied only to the asset routes, per the API key authentication, rate limiting, and response caching requirements below.
 
 #### Scenario: Asset routes carry only the documented policies
 - **WHEN** a client sends a request to an asset route

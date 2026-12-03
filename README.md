@@ -108,7 +108,7 @@ a full feature once it recognized it was touching a mandatory shared contract.
   written in one service's repo is invisible to another (open upstream issue,
   not yet resolved).
 - Enforcement of shared conventions is mostly review-based: CI runs the build,
-  tests and `openspec validate`, but no API linting against the shared contracts yet.
+  tests and `openspec validate --strict`, but no API linting against the shared contracts yet.
 - No app-level authentication — only the asset endpoints are gated, and only at
   the gateway (API key via Kong's `key-auth` plugin); the app itself trusts
   anything Kong forwards to it.
@@ -141,7 +141,7 @@ Docker must be running.
 
 ```powershell
 ./gradlew build                # compile + tests, as CI does
-openspec validate --all        # spec validation, as CI does
+openspec validate --all --strict   # spec validation, as CI does
 ```
 
 ### 3. Fully containerized (app + MongoDB + Kong Gateway)
