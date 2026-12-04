@@ -1,7 +1,7 @@
 ---
 title: OAS-first codegen with openapi-generator (kotlin-spring) - seven gotchas that don't show up until runtime or a real regression
 date: 2026-07-15
-last_updated: 2026-07-24
+last_updated: 2026-12-04
 category: docs/solutions/tooling-decisions
 module: "API layer / HTTP controllers (Kotlin/Spring Boot codegen via org.openapi.generator)"
 problem_type: tooling_decision
@@ -13,8 +13,9 @@ applies_when:
   - "An OAS schema property is optional but not marked nullable, and callers may send an explicit JSON null for it"
   - "An OAS schema declares minLength/minimum/maximum constraints (on a field itself, or on an array field's items) alongside hand-written validation in the controller"
   - "A Spring Data @Document domain entity shares a name with an OAS-generated response/request model in the same codebase"
+  - "Bumping org.openapi.generator, or considering the Kotlin compiler flag -Xemit-jvm-type-annotations"
 related_components: [testing_framework, development_workflow]
-tags: [openapi, openapi-generator, kotlin-spring, bean-validation, array-items, component-scanning, import-aliasing, jackson]
+tags: [openapi, openapi-generator, kotlin-spring, bean-validation, array-items, type-use-annotations, regex-anchoring, component-scanning, import-aliasing, jackson]
 ---
 
 # OAS-first codegen with openapi-generator (kotlin-spring): seven gotchas that don't show up until runtime or a real regression
@@ -151,7 +152,9 @@ override fun deleteAsset(id: String): ResponseEntity<Unit> {
 
 Unlike Gotcha 3 (a silent runtime regression), guessing `ResponseEntity<Void>` here fails loudly: a Kotlin `override` must match the interface's declared return type exactly, so the wrong guess is a compile error, not a passing-but-wrong test. `ResponseEntity.noContent().build()` itself would type-check against either `Unit` or `Void` — it's the override's declared return type that catches the mismatch. Still costs a compile-error detour if the generated interface isn't read first, same as Gotcha 2's field-rename trap.
 
-### Gotcha 7: kotlin-spring does not emit per-item Bean Validation for array/`List<String>` fields, even when `items:` declares `minLength`/`pattern`
+### Gotcha 7: per-item Bean Validation on array/`List<String>` fields is not enforced, even when `items:` declares `minLength`/`pattern`
+
+> **Update for generator 7.28.0 (Dependabot PR #2, December 2026):** the observation below that no per-item annotation is *emitted* held up to 7.27.0 and is no longer true. The conclusion still holds: nothing enforces the item constraints, and the hand-written check stays load-bearing. See "Generator 7.28: the annotations now appear, inert, and `pattern` would invert" at the end of this gotcha before enabling `-Xemit-jvm-type-annotations`.
 
 `openapi/openapi.yaml`'s `CreateAssetRequest.tags` schema was changed from a plain array of strings to one whose `items:` sub-schema declares both `minLength: 1` and `pattern: "\\S"` (`openapi/openapi.yaml:153-159`):
 
@@ -204,6 +207,20 @@ If this check were removed under the Gotcha-4-derived assumption that "OAS const
 
 Verified against a real MongoDB instance: `AssetControllerTests.kt` includes a `rejects blank tag value` test (`AssetControllerTests.kt:64-74`) that POSTs `"tags":["hero"," "]` and asserts a 400 with nothing persisted. The full suite, including this test, was run against a live local MongoDB and passed, confirming the hand-written check — not any generated annotation — is what makes this test pass.
 
+**Generator 7.28: the annotations now appear, inert, and `pattern` would invert.** From 7.28.0 the generator writes Bean Validation constraints as Kotlin type-use annotations on list elements. Diffing the generated output of 7.27.0 against 7.28.0 shows:
+
+```kotlin
+// CreateAssetRequest.kt
+@get:JsonProperty("tags") val tags: kotlin.collections.List<@Pattern(regexp="\\S") @Size(min=1) kotlin.String>? = null
+// AssetPage.kt / Error.kt
+val content: kotlin.collections.List<@Valid Asset>
+val details: kotlin.collections.List<@Valid ErrorDetail>? = null
+```
+
+Kotlin only writes type-use annotations into the bytecode when compiled with `-Xemit-jvm-type-annotations`. This repo's `build.gradle.kts` doesn't set that flag, so Bean Validation never sees these annotations and behavior is unchanged: CI was green on PR #2, and the hand-written `isBlank()` check in `AssetController.createAsset` (now `RequestValidationException`, code `BLANK_VALUE`) is still the only enforcement. The generator's own sample `build.gradle.kts` and `pom.xml` (written next to the sources under `build/generated/openapi`, and unused here) now add the flag, which makes it look like the expected setting.
+
+**Don't add that flag as things stand.** JSON Schema `pattern` is an unanchored search: `"\\S"` means "contains a non-whitespace character". Bean Validation `@Pattern` must match the whole string, so the same regex means "is exactly one non-whitespace character". With the flag added in a scratch copy, every tag longer than one character got a 400, and `creates asset and persists it to MongoDB` and `rejects blank tag value` failed (the latter because its valid `"hero"` tag was rejected too). Before enabling the flag, anchor every `pattern` in `openapi/openapi.yaml` so it means the same in both readings (for `tags`: `"^.*\\S.*$"`). That is a wire-contract edit, so it goes through an OpenSpec change. After that, the `isBlank()` check might become redundant, but only remove it once a test shows the generated constraint returns the platform error envelope with the expected `details` (see Gotcha 4's caveat on response shapes).
+
 ## Why This Matters
 
 Each gotcha fails in a way that looks like success until you look closely:
@@ -227,7 +244,9 @@ Because `build/generated/openapi` is gitignored and regenerated on every build, 
 - Any time a domain/persistence type and a generated API model share a simple name in the same package — decide up front whether to alias the import or rename one of the types, and note whether extracting a dedicated mapper is warranted once more than one controller repeats the shape.
 - After running `./gradlew openApiGenerate`, before writing controller code against the generated types — read the generated model/interface source at least once for the endpoint being implemented.
 - Any time an OAS operation declares a 2xx response with no `content:` schema (a `204`, or a `200`/`201` with an empty body) under this generator config — read the generated interface's return type directly rather than assuming `ResponseEntity<Void>`.
-- Any time an OAS schema declares an `items:`-level constraint (`minLength`, `pattern`, `minimum`/`maximum` on array items) under this generator config — read the regenerated model directly to verify whether a per-item annotation was actually emitted on that property; do not assume parity with top-level/scalar field constraint behavior (Gotcha 4). If no annotation appears, hand-written validation for that constraint is required and load-bearing, not optional or redundant.
+- Any time an OAS schema declares an `items:`-level constraint (`minLength`, `pattern`, `minimum`/`maximum` on array items) under this generator config — read the regenerated model directly to verify whether a per-item annotation was actually emitted on that property; do not assume parity with top-level/scalar field constraint behavior (Gotcha 4). If no annotation appears, hand-written validation for that constraint is required and load-bearing, not optional or redundant. From generator 7.28 an annotation does appear (as a type-use annotation on the list element), but it is inert without `-Xemit-jvm-type-annotations`, so the same conclusion holds.
+- On every `org.openapi.generator` bump, diff the generated output before and after (see `docs/solutions/workflow-issues/verifying-dependency-bumps.md`) and look for newly emitted annotations, not just signature changes.
+- Before enabling `-Xemit-jvm-type-annotations`, anchor every OAS `pattern` (`^...$`) so JSON Schema's substring search and Bean Validation's whole-string match agree.
 
 ## Examples
 
