@@ -2,16 +2,17 @@
 title: Verifying a dependency or toolchain version bump in this repo
 date: 2026-11-18
 category: docs/solutions/workflow-issues
-module: "build & local stack (build.gradle.kts plugins, Gradle wrapper, compose.yaml / compose.app.yaml images)"
+module: "build & local stack (build.gradle.kts plugins, Gradle wrapper, compose.yaml / compose.app.yaml / compose.test.yaml images)"
 problem_type: workflow_issue
 component: development_workflow
 severity: medium
 applies_when:
   - "Bumping any plugin version in build.gradle.kts (Spring Boot, Kotlin, org.openapi.generator, dependency-management) or the Gradle wrapper"
-  - "Bumping the mongo or kong image tag in compose.yaml / compose.app.yaml, especially across a major version"
-  - "Running ./gradlew build or ./gradlew test and the build sits in the test phase without output or failure"
+  - "Bumping the mongo or kong image tag in compose.yaml / compose.app.yaml / compose.test.yaml, especially across a major version"
+  - "Reviewing a Dependabot pull request for a major update"
 symptoms:
-  - "./gradlew build compiles and assembles the jar, then hangs silently in the test phase for 10+ minutes when Docker / MongoDB isn't running"
+  - "A mongo bump that misses compose.test.yaml leaves the tests running on the old image, so a green build proves nothing about the new version"
+  - "(before 8b980ea) ./gradlew build hung silently in the test phase for 10+ minutes when no MongoDB was listening on localhost:27017"
 root_cause: incomplete_setup
 resolution_type: dependency_update
 tags: [dependency-update, gradle, mongodb, docker, openapi-generator, kong, test-setup, upgrade-verification]
@@ -24,7 +25,7 @@ related_components: [tooling, testing_framework, infrastructure]
 
 A routine bump (Spring Boot 4.1.1 -> 4.1.2, Kotlin 2.4.20 -> 2.4.21, openapi-generator 7.25.0 -> 7.27.0, Gradle 9.7.1 -> 9.9.1, kong 3.9.3 -> 3.9.4, mongo 8.0 -> 9.0) turned up three things that the code doesn't make obvious.
 
-1. **The test suite needs a real MongoDB on `localhost:27017`, and nothing starts one for it.** All three test classes are plain `@SpringBootTest`, with no Testcontainers and no `@ServiceConnection`. They connect to the URI in `src/main/resources/application.yaml:5` (`mongodb://localhost:27017/sdddemo`). `spring-boot-docker-compose` is `developmentOnly` (`build.gradle.kts:28`), so it starts `compose.yaml` only for `bootRun`, never for tests. Even when the dev stack is up, `compose.yaml:5` publishes Mongo on a *random* host port (`'27017'`, with no host side), so the tests still can't reach it. With Docker down, the build **does not fail**: compilation and `bootJar` succeed, and the test JVM then sits waiting for Mongo. In this session the build ran for more than 10 minutes with no output before it was diagnosed.
+1. **The tests' MongoDB comes from its own compose file, and its tag has to move with the others.** At the time of this bump the tests needed a hand-started MongoDB on `localhost:27017` and hung silently for 10+ minutes without one. Since commit 8b980ea that is fixed: `spring-boot-docker-compose` is `testAndDevelopmentOnly` in `build.gradle.kts`, and `src/test/resources/config/application.yaml` makes it start a throwaway MongoDB from `compose.test.yaml` (separate compose project, no volume) for the test JVM. Docker still has to be running. The catch is that the `mongo` image tag now lives in three files: `compose.yaml` (bootRun), `compose.app.yaml` (the containerized stack) and `compose.test.yaml` (tests). A bump that misses `compose.test.yaml` still builds green, because the tests quietly keep running against the old image.
 2. **The openapi-generator version decides the shape of the controller contract.** The project relies on specific generated output (see the related docs). A green build shows only that the code compiles. It doesn't show that the generated interfaces and models are unchanged.
 3. **The mongo image major version has to match the data already in its volumes.** Mongo opens a data directory only when that directory's `featureCompatibilityVersion` (FCV) is the previous major version or newer. The app stack keeps its data in the named volume `sdd-demo-app_mongodb-data`.
 
@@ -32,16 +33,13 @@ A routine bump (Spring Boot 4.1.1 -> 4.1.2, Kotlin 2.4.20 -> 2.4.21, openapi-gen
 
 Work through these steps in order:
 
-1. **Start a test Mongo** on the fixed port, using the image tag under test:
-   ```bash
-   docker run -d --rm --name sdd-test-mongo -p 27017:27017 mongo:<tag>
-   ```
+1. **Make sure Docker is running.** The tests start their own MongoDB from `compose.test.yaml`; nothing needs starting by hand.
 2. **Get a green baseline on the current versions first**, so that a later failure is clearly caused by the bump:
    ```bash
    ./gradlew clean build
    cp -r build/generated/openapi <scratch>/gen-before   # snapshot before bumping the generator
    ```
-3. **Apply the bumps.** For the wrapper, use `./gradlew wrapper --gradle-version <x>` rather than editing `gradle-wrapper.properties` by hand. Library versions are managed by the Spring Boot BOM, so bumping the Boot plugin moves them too.
+3. **Apply the bumps.** A `mongo` bump changes the tag in all three compose files (`compose.yaml`, `compose.app.yaml`, `compose.test.yaml`). For the wrapper, use `./gradlew wrapper --gradle-version <x>` rather than editing `gradle-wrapper.properties` by hand. Library versions are managed by the Spring Boot BOM, so bumping the Boot plugin moves them too.
 4. **Before a mongo major bump, check the FCV of each existing volume** by mounting it in the *old* image:
    ```bash
    docker run -d --rm --name fcvcheck -v sdd-demo-app_mongodb-data:/data/db mongo:<old-tag>
@@ -50,9 +48,8 @@ Work through these steps in order:
    docker stop fcvcheck
    ```
    If the FCV equals the old major, the new image opens the volume. Mongo never raises the FCV by itself, so rolling back to the old image stays possible until someone runs `setFeatureCompatibilityVersion` by hand.
-5. **Rebuild against the new Mongo**, with `--warning-mode all` so that deprecations show up, then diff the generated code:
+5. **Rebuild against the new versions**, with `--warning-mode all` so that deprecations show up, then diff the generated code. The tests pick up the new `mongo` tag from `compose.test.yaml`:
    ```bash
-   docker stop sdd-test-mongo && docker run -d --rm --name sdd-test-mongo -p 27017:27017 mongo:<new-tag>
    ./gradlew clean build --warning-mode all
    diff -r <scratch>/gen-before build/generated/openapi
    ```
@@ -65,17 +62,19 @@ Work through these steps in order:
    ```
 7. Then run the required Tier 1 `/ce-code-review`.
 
+CI (`.github/workflows/ci.yml`) repeats steps 5 (build and tests, without the generated-code diff) and 6 on every push and pull request. `.github/dependabot.yml` opens monthly pull requests: grouped minor/patch updates may be merged once CI passes, while each major update, and every OpenAPI Generator or Spring Boot update (excluded from the group), gets its own pull request and goes through this procedure, especially the FCV check (step 4) and the generated-code diff (step 5), which CI does not do.
+
 ## Why This Matters
 
-- If you skip step 1, a broken environment looks like a broken bump, or like a build that's simply slow. The hang gives no error to search for.
+- If a `mongo` bump skips `compose.test.yaml`, the tests keep verifying the old image and the build stays green, so it proves nothing about the new version.
 - If you skip step 2, a test that was already failing gets blamed on the upgrade.
 - If you skip the generated-code diff, a generator change such as the `@RestController` on the generated interface, or `nulls = FAIL`, can change the wire contract while every test still passes. That happens wherever no test covers the changed behavior.
 - If you skip the FCV check, a mongo major bump can leave the container unable to open an existing volume. Worse, an FCV that was raised carelessly removes the option to roll back.
 
 ## When to Apply
 
-- For every plugin, wrapper or image bump in this repo, even a patch release. The procedure costs a few minutes, while the silent hang alone cost more than 10.
-- Steps 1 and 2 also apply whenever `./gradlew test` seems to stall: check `docker ps` before anything else.
+- For every plugin, wrapper or image bump done by hand, and for every Dependabot pull request outside the grouped minor/patch ones (majors, OpenAPI Generator, Spring Boot). The grouped ones rely on CI.
+- If `./gradlew test` fails to start its MongoDB, check that Docker is running before anything else.
 
 ## Examples
 

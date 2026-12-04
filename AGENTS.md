@@ -70,6 +70,12 @@ contracts.
 4. `/ce-compound` — optional; recommended if the root cause was non-obvious.
 5. Commit and push manually.
 
+**Dependabot pull requests** (`.github/dependabot.yml`): a grouped minor/patch update that passes
+CI may be merged without `/ce-code-review`, unless it touches the OpenAPI Generator or Spring Boot
+plugin. Every other Dependabot PR (majors, and any generator or Spring Boot update) is a normal
+Tier 1 bump: follow `docs/solutions/workflow-issues/verifying-dependency-bumps.md`, run
+`/ce-code-review`, then merge.
+
 ### Tier 2 — Standard Feature
 
 1. *(optional)* `/openspec-explore` — think the idea through before proposing; creates no files.
@@ -118,7 +124,8 @@ Never duplicate or shadow OpenSpec artifacts.
 
 ## Rules
 
-- Never skip `/ce-code-review`; never skip `/ce-compound` for feature work.
+- Never skip `/ce-code-review` (sole exception: the grouped Dependabot PRs described under Tier 1);
+  never skip `/ce-compound` for feature work.
 - `tasks.md` is the executable ground truth during execution.
 - **Scope changes mid-execution:** revise the plan with `/openspec-update-change` (keeps
   `proposal.md`, `design.md`, `tasks.md` and specs coherent), then re-run `/ce-plan` before

@@ -1,0 +1,55 @@
+# Dependabot version updates. Monthly, with minor and patch updates grouped into
+# one PR per ecosystem; each major update gets its own PR. CI (build + tests,
+# OpenSpec validation, Kong smoke test) runs on every PR.
+#
+# Majors that CI cannot fully verify need the manual checks in
+# docs/solutions/workflow-issues/verifying-dependency-bumps.md:
+#   - mongo: check the existing volumes' featureCompatibilityVersion first
+#   - org.openapi.generator: diff the generated code before and after
+# Not covered: the OpenSpec CLI pin in .github/workflows/ci.yml (inline npm
+# install, invisible to Dependabot) — bump it by hand.
+version: 2
+
+updates:
+  # build.gradle.kts plugins/dependencies (Spring Boot BOM moves the libraries)
+  # and the Gradle wrapper.
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      gradle-minor-patch:
+        update-types: ["minor", "patch"]
+        # Always reviewed on their own: a generator bump can change the generated
+        # controller contract (needs the generated-code diff), and a Spring Boot
+        # bump moves every BOM-managed library (and, for a minor, the stack line
+        # in docs/tech-stack.md).
+        exclude-patterns:
+          - "org.openapi.generator*"
+          - "org.springframework.boot*"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      actions-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # Dockerfile base image (eclipse-temurin).
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      docker-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # mongo and kong images in compose.yaml, compose.app.yaml, compose.test.yaml.
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      compose-minor-patch:
+        update-types: ["minor", "patch"]
