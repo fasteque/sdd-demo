@@ -1,6 +1,6 @@
 # Tech Stack
 
-Kotlin, Spring Boot 4.1, Spring Data MongoDB, Gradle
+Kotlin, Spring Boot 4.2, Spring Data MongoDB, Gradle
 API conventions: RESTful endpoints, JSON request/response bodies
 API contracts: HTTP endpoints are OpenAPI-spec-first. `openapi/openapi.yaml` is authoritative for wire contracts (request/response shapes, status codes) and currently covers all HTTP endpoints in this repo. Workflow: edit the spec first, run `./gradlew openApiGenerate` to regenerate server interfaces/models (output under `build/generated/openapi`, gitignored — never hand-edited or committed), then implement/update the controller against the generated interface. The implementing class must still carry its own `@RestController` annotation (component-scanning discovers beans via annotations declared on the class itself, not via annotations on implemented interfaces) even though the generated interface also carries `@RestController` (needed separately for correct handler-mapping detection when the bean is wrapped in a dynamic proxy). Don't hand-declare request/response DTOs for OAS-covered endpoints — implement the generated models instead. A schema property that is optional but may still be sent as JSON `null` (e.g. an array field a client might omit or null out) needs `nullable: true`, or the generator emits `@JsonSetter(nulls = Nulls.FAIL)` and silently rejects a previously-accepted `null` value with a 400.
 Style: idiomatic Kotlin, constructor injection, no unnecessary abstractions
