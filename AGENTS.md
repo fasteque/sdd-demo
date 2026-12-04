@@ -4,6 +4,12 @@ This file is the canonical agent guide for this repo (Claude Code reads it via `
 Tech stack, API/error/testing conventions and the approved-dependency list are in
 [`docs/tech-stack.md`](docs/tech-stack.md) — **read it before writing code or specs.**
 
+- [`CODING_STANDARDS.md`](CODING_STANDARDS.md) — the defect classes code here must avoid (OpenAPI
+  codegen, error envelope, gateway, …). Read it before writing or reviewing code; update it when a
+  change establishes or retires a rule.
+- [`REVIEW.md`](REVIEW.md) — how code review behaves here (accepted residuals, evidence a finding
+  needs). Read it before reviewing; update it when review policy changes.
+
 Workflow steps below are written as `/skill-name`: they are skills (OpenSpec skills
 installed globally via `openspec init --scope global`, Compound Engineering `ce-*` skills
 from its plugin). Agents without slash commands should load the skill of the same name.
@@ -86,7 +92,10 @@ Tier 1 bump: follow `docs/solutions/workflow-issues/verifying-dependency-bumps.m
    approach.
 5. `/ce-work` — implements against that plan, checking off `tasks.md` (`[x]`) as it goes, and
    verifies (see above).
-6. `/ce-code-review` — parallel specialist review of the implementation.
+6. `/ce-code-review` — parallel specialist review of the implementation. Findings the user
+   accepts rather than fixes are recorded in `docs/residual-review-findings/<commit-sha>.md` —
+   check that folder before changing an area it names (and when planning), so an accepted
+   trade-off isn't re-flagged or silently contradicted.
 7. `/ce-compound` — capture what was learned in `docs/solutions/` (by category, YAML frontmatter:
    `module`, `tags`, `problem_type`) — relevant to check when implementing or debugging in a
    documented area — and keep `docs/CONCEPTS.md` (shared domain vocabulary) current, relevant
