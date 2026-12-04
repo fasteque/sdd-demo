@@ -37,15 +37,32 @@ check() {
   fi
 }
 
-# Performs a GET with the given curl args and sets RESP_CODE/RESP_HEADERS.
-# Pure bash string splitting (no forked tail/sed) to keep this cheap to call
-# repeatedly in a back-to-back sequence where elapsed time matters (see the
-# rate-limit/cache block below).
+# Performs a GET with the given curl args and sets RESP_CODE/RESP_HEADERS/
+# RESP_BODY. Pure bash string splitting (no forked tail/sed) to keep this cheap
+# to call repeatedly in a back-to-back sequence where elapsed time matters (see
+# the rate-limit/cache block below). Headers end at the first blank line.
 fetch() {
-  local raw
-  raw="$(curl -s -D - -o /dev/null -w '\n%{http_code}' "$@")"
+  local raw rest
+  raw="$(curl -s -D - -w '\n%{http_code}' "$@")"
   RESP_CODE="${raw##*$'\n'}"
-  RESP_HEADERS="${raw%$'\n'*}"
+  rest="${raw%$'\n'*}"
+  RESP_HEADERS="${rest%%$'\r\n\r\n'*}"
+  RESP_BODY="${rest#*$'\r\n\r\n'}"
+}
+
+# Asserts a gateway-originated error body (401, 429) has the shape documented
+# as GatewayError in openapi/openapi.yaml: a non-empty "message" and a
+# "request_id" -- Kong's own body, not the app's error envelope.
+check_gateway_error_body() {
+  local desc="$1" body="$2"
+  if printf '%s' "$body" | grep -q '"message" *: *"[^"]' &&
+     printf '%s' "$body" | grep -q '"request_id" *: *"[^"]'; then
+    echo "PASS: $desc"
+    pass=$((pass + 1))
+  else
+    echo "FAIL: $desc (body: $body)" >&2
+    fail=$((fail + 1))
+  fi
 }
 
 # Asserts a header pattern's presence ("present") or absence ("absent") in a
@@ -68,11 +85,13 @@ check_header() {
 check "GET /health with no key returns 200" \
   "200" "$(status "$BASE_URL/health")"
 
-check "GET /assets with no key returns 401" \
-  "401" "$(status "$BASE_URL/assets")"
+fetch "$BASE_URL/assets"
+check "GET /assets with no key returns 401" "401" "$RESP_CODE"
+check_gateway_error_body "401 (no key) body matches the documented gateway error shape" "$RESP_BODY"
 
-check "GET /assets with a wrong key returns 401" \
-  "401" "$(status -H "apikey: wrong-key" "$BASE_URL/assets")"
+fetch -H "apikey: wrong-key" "$BASE_URL/assets"
+check "GET /assets with a wrong key returns 401" "401" "$RESP_CODE"
+check_gateway_error_body "401 (wrong key) body matches the documented gateway error shape" "$RESP_BODY"
 
 check "GET /assets/{id} with no key returns 401" \
   "401" "$(status "$BASE_URL/assets/some-id")"
@@ -147,6 +166,7 @@ over_limit=$((RATE_LIMIT + 1))
 fetch -H "apikey: $API_KEY" "$BASE_URL/assets"
 check "${over_limit}th /assets request within the same minute is rate-limited" \
   "429" "$RESP_CODE"
+check_gateway_error_body "429 body matches the documented gateway error shape" "$RESP_BODY"
 check_header "Rate-limited 429 response carries no X-Cache-Status header (proxy-cache never runs after rejection)" \
   "$RESP_HEADERS" '^X-Cache-Status:' "absent"
 

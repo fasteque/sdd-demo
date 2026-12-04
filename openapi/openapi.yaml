@@ -3,10 +3,36 @@ info:
   title: sdd-demo API
   version: 0.0.1
   description: >
-    OpenAPI contract for sdd-demo HTTP endpoints. This file is authoritative
-    for wire contracts (request/response shapes, status codes) for the
-    endpoints it covers — edit it first, then regenerate server interfaces
-    via `./gradlew openApiGenerate` before implementing controller changes.
+    Manage assets (create, list, retrieve, delete) and check service health.
+
+
+    **How you reach this API.** All traffic goes through the Kong gateway
+    listed under `servers`. The gateway requires an API key on every
+    `/assets` operation (sent in the `apikey` header; `/health` is open),
+    limits each key to 5 asset requests per clock minute, caches successful
+    asset reads for 30 seconds, and adds a `Request-Id` header to every
+    response — quote it when reporting a failed request. Responses marked
+    "returned by the gateway" never reach the app and do not use the app's
+    error envelope.
+
+
+    **Local development exception.** Running the app directly with
+    `./gradlew bootRun` serves it on port 8080 without the gateway: no API
+    key is checked, no rate limit applies, nothing is cached, and no
+    `Request-Id` header is added.
+
+
+    **Maintainers.** This file is authoritative for wire contracts and is
+    the input for the generated server interfaces: edit it first, then run
+    `./gradlew openApiGenerate` before changing controllers.
+servers:
+  - url: http://localhost:8080
+    description: Kong gateway (local containerized stack, `compose.app.yaml`)
+tags:
+  - name: assets
+    description: Asset management. Every operation requires an API key.
+  - name: health
+    description: Service liveness. No API key required.
 paths:
   /health:
     get:
@@ -14,52 +40,121 @@ paths:
       tags:
         - health
       summary: Liveness check
+      description: >
+        Returns `UP` while the app is running. Not authenticated, not rate
+        limited and never cached.
+      security: []
       responses:
         "200":
           description: Service is running
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: UP
   /assets:
     post:
       operationId: createAsset
       tags:
         - assets
       summary: Create an asset
+      description: >
+        Creates an asset and returns it with its server-assigned `id`. Keep
+        that `id`: it is the only way to retrieve or delete the asset later.
+        A list request within 30 seconds of an identical earlier list may
+        not show the new asset yet (gateway cache, see `GET /assets`);
+        retrieving it by `id` is never stale.
+      security:
+        - ApiKeyAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/CreateAssetRequest"
+            example:
+              name: Hero banner
+              type: image
+              tags:
+                - homepage
+                - hero
+              status: DRAFT
       responses:
         "201":
           description: Asset created
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Asset"
+              example:
+                id: 6b12d8465c89c734766757e9
+                name: Hero banner
+                type: image
+                tags:
+                  - homepage
+                  - hero
+                status: DRAFT
         "400":
-          description: Invalid request
+          description: >
+            Invalid request body. `error.details` lists each invalid field;
+            fix those fields and resend.
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_FAILED
+                  message: Request validation failed
+                  traceId: f84d5bf5-0ece-43bc-a3d1-1d1092b0cb05
+                  details:
+                    - field: name
+                      code: INVALID_VALUE
+                      message: size must be between 1 and 2147483647
+        "401":
+          $ref: "#/components/responses/GatewayUnauthorized"
+        "429":
+          $ref: "#/components/responses/GatewayRateLimited"
     get:
       operationId: listAssets
       tags:
         - assets
       summary: List assets with pagination
+      description: >
+        Returns one page of assets in creation order. To read every asset,
+        start at `page=0` and increase `page` by one until `page` equals
+        `totalPages - 1` (the last page). A `page` beyond the last returns
+        200 with an empty `content` array; when there are no assets at all,
+        `totalPages` is 0 and `content` is empty.
+
+
+        Successful responses may be served from the gateway cache for up to
+        30 seconds: a list requested within 30 seconds of an identical one
+        can omit assets created, or still include assets deleted, since then.
+        `X-Cache-Status` tells you whether the response came from the cache.
+      security:
+        - ApiKeyAuth: []
       parameters:
         - name: page
           in: query
+          description: Zero-based page number. The first page is 0.
           schema:
             type: integer
             minimum: 0
             default: 0
         - name: size
           in: query
+          description: Number of assets per page.
           schema:
             type: integer
             minimum: 1
@@ -67,73 +162,249 @@ paths:
       responses:
         "200":
           description: Paginated list of assets
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-Cache-Status:
+              $ref: "#/components/headers/XCacheStatus"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AssetPage"
+              example:
+                content:
+                  - id: 6b12d8465c89c734766757e9
+                    name: Hero banner
+                    type: image
+                    tags:
+                      - homepage
+                      - hero
+                    status: DRAFT
+                  - id: 6b12d8475c89c734766757ea
+                    name: Product sheet
+                    type: document
+                    tags: []
+                    status: ACTIVE
+                page: 0
+                size: 2
+                totalElements: 3
+                totalPages: 2
         "400":
-          description: Invalid page or size
+          description: >
+            Invalid `page` or `size` (not an integer, or below its minimum).
+            `error.details` names the parameter.
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_FAILED
+                  message: Request validation failed
+                  traceId: 3bdb64bc-0d68-42d6-b2c8-34f0692dcb51
+                  details:
+                    - field: page
+                      code: INVALID_VALUE
+                      message: must be a valid int
+        "401":
+          $ref: "#/components/responses/GatewayUnauthorized"
+        "429":
+          $ref: "#/components/responses/GatewayRateLimited"
   /assets/{id}:
     get:
       operationId: getAsset
       tags:
         - assets
       summary: Retrieve an asset by id
+      description: >
+        Returns one asset. Successful responses may be served from the
+        gateway cache for up to 30 seconds, so a retrieve within 30 seconds
+        of an identical one can still return an asset deleted since then.
+        `X-Cache-Status` tells you whether the response came from the cache.
+      security:
+        - ApiKeyAuth: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
+        - $ref: "#/components/parameters/AssetId"
       responses:
         "200":
           description: Asset found
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-Cache-Status:
+              $ref: "#/components/headers/XCacheStatus"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Asset"
+              example:
+                id: 6b12d8465c89c734766757e9
+                name: Hero banner
+                type: image
+                tags:
+                  - homepage
+                  - hero
+                status: DRAFT
         "404":
-          description: Asset not found
+          description: No asset has this `id` (it never existed or was deleted).
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: ASSET_NOT_FOUND
+                  message: asset not found
+                  traceId: ff6995e1-39ce-485a-a974-4173e7e95346
+                  details: null
+        "401":
+          $ref: "#/components/responses/GatewayUnauthorized"
+        "429":
+          $ref: "#/components/responses/GatewayRateLimited"
     delete:
       operationId: deleteAsset
       tags:
         - assets
       summary: Delete an asset by id
+      description: >
+        Deletes one asset. Reads of it may still succeed for up to 30 seconds
+        afterwards if they are served from the gateway cache.
+      security:
+        - ApiKeyAuth: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
+        - $ref: "#/components/parameters/AssetId"
       responses:
         "204":
           description: Asset deleted
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
         "404":
-          description: Asset not found
+          description: No asset has this `id` (it never existed or was already deleted).
+          headers:
+            Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: ASSET_NOT_FOUND
+                  message: asset not found
+                  traceId: ff6995e1-39ce-485a-a974-4173e7e95346
+                  details: null
+        "401":
+          $ref: "#/components/responses/GatewayUnauthorized"
+        "429":
+          $ref: "#/components/responses/GatewayRateLimited"
 components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: apikey
+      description: >
+        API key checked by the gateway on every `/assets` operation. Send it
+        in the `apikey` request header; a key in the query string or body is
+        ignored. Ask the API owner for a key.
+  parameters:
+    AssetId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The asset's identifier, as returned in `id` when the asset was
+        created. Treat it as an opaque string.
+      schema:
+        type: string
+      example: 6b12d8465c89c734766757e9
+  headers:
+    RequestId:
+      description: >
+        Correlation identifier the gateway adds to every response. Quote it
+        when reporting a problem with a request.
+      schema:
+        type: string
+      example: a8eb1282-b4da-429c-bd3f-691c1e1150fc#1
+    XCacheStatus:
+      description: >
+        Gateway cache state for this response. `Hit` means it was served from
+        the cache (up to 30 seconds old) without reaching the app; `Miss`,
+        `Bypass` and `Refresh` mean the app answered this request.
+      schema:
+        type: string
+        enum:
+          - Hit
+          - Miss
+          - Bypass
+          - Refresh
+      example: Miss
+  responses:
+    GatewayUnauthorized:
+      description: >
+        Missing or invalid API key. Returned by the gateway; the request
+        never reaches the app. Send a valid key in the `apikey` header.
+      headers:
+        Request-Id:
+          $ref: "#/components/headers/RequestId"
+        WWW-Authenticate:
+          description: Authentication scheme the gateway expects.
+          schema:
+            type: string
+          example: Key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GatewayError"
+          examples:
+            missingKey:
+              summary: No `apikey` header sent
+              value:
+                message: No API key found in request
+                request_id: fcc15761002eef0c2fc0a85a6fcefa42
+            invalidKey:
+              summary: Key not recognized
+              value:
+                message: Unauthorized
+                request_id: d391427e49515022b588862ff90e0e35
+    GatewayRateLimited:
+      description: >
+        Rate limit exceeded: each API key may make 5 asset requests per
+        clock minute. Returned by the gateway; the request never reaches the
+        app. No `Retry-After` or rate-limit headers are sent. The limit
+        resets at the start of the next clock minute (at most 60 seconds
+        away), so wait until then before retrying.
+      headers:
+        Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GatewayError"
+          example:
+            message: API rate limit exceeded
+            request_id: 5b8611271effba323767634712723935
   schemas:
     HealthStatus:
       type: object
+      description: Service liveness.
       required:
         - status
       properties:
         status:
           type: string
+          description: Always `UP` when the service answers.
           example: UP
     Asset:
       type: object
+      description: A stored asset.
       required:
         - id
         - name
@@ -143,18 +414,24 @@ components:
       properties:
         id:
           type: string
+          description: Server-assigned identifier; use it to retrieve or delete the asset.
         name:
           type: string
+          description: Human-readable name.
         type:
           type: string
+          description: Free-form asset kind (for example `image` or `document`).
         tags:
           type: array
+          description: Labels attached to the asset; empty when none were given.
           items:
             type: string
         status:
           type: string
+          description: Free-form lifecycle status (for example `DRAFT` or `ACTIVE`).
     CreateAssetRequest:
       type: object
+      description: Fields for a new asset. The server assigns `id`.
       required:
         - name
         - type
@@ -162,12 +439,17 @@ components:
       properties:
         name:
           type: string
+          description: Human-readable name; must not be empty.
           minLength: 1
         type:
           type: string
+          description: Free-form asset kind (for example `image` or `document`); must not be empty.
           minLength: 1
         tags:
           type: array
+          description: >
+            Optional labels. Omit the field or send `null` for no tags; each
+            tag must contain at least one non-whitespace character.
           nullable: true
           items:
             type: string
@@ -175,9 +457,11 @@ components:
             pattern: "\\S"
         status:
           type: string
+          description: Free-form lifecycle status (for example `DRAFT` or `ACTIVE`); must not be empty.
           minLength: 1
     AssetPage:
       type: object
+      description: One page of assets and the totals needed to page through the rest.
       required:
         - content
         - page
@@ -187,19 +471,25 @@ components:
       properties:
         content:
           type: array
+          description: Assets on this page, in creation order; empty past the last page.
           items:
             $ref: "#/components/schemas/Asset"
         page:
           type: integer
+          description: Zero-based number of this page, as requested.
         size:
           type: integer
+          description: Requested page size (the last page may hold fewer assets).
         totalElements:
           type: integer
           format: int64
+          description: Total number of assets across all pages.
         totalPages:
           type: integer
+          description: Number of pages at this size; the last page is `totalPages - 1`.
     ErrorDetail:
       type: object
+      description: One invalid field in a rejected request.
       required:
         - field
         - code
@@ -207,12 +497,16 @@ components:
       properties:
         field:
           type: string
+          description: Name of the invalid field or parameter.
         code:
           type: string
+          description: Stable, machine-readable reason (SCREAMING_SNAKE_CASE).
         message:
           type: string
+          description: Human-readable explanation.
     Error:
       type: object
+      description: An error produced by the app.
       required:
         - code
         - message
@@ -220,19 +514,39 @@ components:
       properties:
         code:
           type: string
+          description: Stable, machine-readable error code (SCREAMING_SNAKE_CASE); branch on this, not on `message`.
         message:
           type: string
+          description: Human-readable explanation; wording may change.
         traceId:
           type: string
+          description: Identifier of this error occurrence, for support.
         details:
           type: array
+          description: Per-field problems for validation errors; `null` for other errors.
           nullable: true
           items:
             $ref: "#/components/schemas/ErrorDetail"
     ErrorResponse:
       type: object
+      description: Error envelope for every error the app itself returns.
       required:
         - error
       properties:
         error:
           $ref: "#/components/schemas/Error"
+    GatewayError:
+      type: object
+      description: >
+        Error body returned by the gateway itself (401, 429). Not the app's
+        error envelope: the request never reached the app.
+      required:
+        - message
+        - request_id
+      properties:
+        message:
+          type: string
+          description: Human-readable reason, for example `No API key found in request`.
+        request_id:
+          type: string
+          description: The gateway's own identifier for this request (also sent as the `X-Kong-Request-Id` header).
