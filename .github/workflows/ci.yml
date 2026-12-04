@@ -90,6 +90,27 @@ jobs:
         if: always()
         run: docker compose -f compose.app.yaml down --volumes
 
+  # Uploads the resolved Gradle dependency graph (including transitive
+  # libraries) so Dependabot alerts cover more than build.gradle.kts declares.
+  # Only on main: the graph should describe what's merged, and PR runs
+  # (Dependabot's included) don't get write access.
+  dependency-graph:
+    name: Submit Gradle dependency graph
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/dependency-submission@v6
+
   openspec:
     name: Validate OpenSpec specs and changes
     runs-on: ubuntu-latest
