@@ -22,9 +22,11 @@ for the test JVM (so tests never wipe dev data). **Docker must be running.**
 | Spec validation (what CI runs)        | `openspec validate --all --strict` |
 | Shared platform conventions           | `openspec context`         |
 | Run the app                           | `./gradlew bootRun` (http://localhost:8080) |
+| Gateway smoke test (what CI runs)     | `bash kong/test-gateway.sh` against `docker compose -f compose.app.yaml up --build` (needs `.env`; see README) |
 
-CI (`.github/workflows/ci.yml`) runs the build and spec validation on every push to `main`.
-Don't consider work done until both pass locally.
+CI (`.github/workflows/ci.yml`) runs the build, spec validation and the gateway smoke test on
+every push to `main`. Don't consider work done until the build and spec validation pass locally;
+also run the gateway smoke test when touching `kong/`, `compose.app.yaml` or the `Dockerfile`.
 
 ## Spec ownership
 

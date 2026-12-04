@@ -40,6 +40,60 @@ jobs:
           name: test-reports
           path: build/reports/tests/test
 
+  gateway:
+    name: Kong gateway smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # The app image copies a prebuilt jar (see Dockerfile); tests run in the build job.
+      - name: Build app jar
+        run: ./gradlew bootJar --console=plain
+
+      - name: Create throwaway API key
+        run: |
+          key="ci-$(openssl rand -hex 16)"
+          echo "::add-mask::$key"
+          echo "KONG_ASSET_API_KEY=$key" > .env
+
+      - name: Start app + MongoDB + Kong
+        run: docker compose -f compose.app.yaml up --build --detach
+
+      - name: Wait for the app behind Kong
+        run: |
+          for i in $(seq 1 60); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/health)" = "200" ]; then
+              echo "ready after ${i} tries"; exit 0
+            fi
+            sleep 2
+          done
+          echo "app did not become healthy behind Kong" >&2
+          exit 1
+
+      # The script's rate-limit check needs its requests inside one per-minute
+      # window; start in a fresh minute if fewer than 15s of this one remain.
+      - name: Run gateway smoke tests
+        run: |
+          sec=$((10#$(date +%S)))
+          if [ "$sec" -ge 45 ]; then sleep $((61 - sec)); fi
+          bash kong/test-gateway.sh
+
+      - name: Container logs
+        if: failure()
+        run: docker compose -f compose.app.yaml logs --no-color
+
+      - name: Stop stack
+        if: always()
+        run: docker compose -f compose.app.yaml down --volumes
+
   openspec:
     name: Validate OpenSpec specs and changes
     runs-on: ubuntu-latest

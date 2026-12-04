@@ -108,7 +108,8 @@ a full feature once it recognized it was touching a mandatory shared contract.
   written in one service's repo is invisible to another (open upstream issue,
   not yet resolved).
 - Enforcement of shared conventions is mostly review-based: CI runs the build,
-  tests and `openspec validate --strict`, but no API linting against the shared contracts yet.
+  tests, `openspec validate --strict` and the Kong gateway smoke test, but no API
+  linting against the shared contracts yet.
 - No app-level authentication — only the asset endpoints are gated, and only at
   the gateway (API key via Kong's `key-auth` plugin); the app itself trusts
   anything Kong forwards to it.
@@ -193,6 +194,7 @@ curl.exe http://localhost:8080/assets -H "apikey: <your key from .env>"
 
 Or run `kong/test-gateway.sh` (requires a POSIX shell, e.g. Git Bash or WSL)
 against the running stack to check the health/auth/routing behavior end to end.
+CI runs the same script against this stack on every push, with a throwaway key.
 
 ### Building just the image
 
