@@ -43,7 +43,11 @@
       "Bash(gh pr *)",
       "Bash(gh issue *)",
       "Bash(gh run *)",
-      "Bash(gh workflow *)"
+      "Bash(gh workflow *)",
+      "Bash(claude plugin list)",
+      "Bash(claude plugin list *)",
+      "Bash(claude mcp list)",
+      "Bash(npm view *)"
     ],
     "ask": [
       "Bash(git commit *)",
