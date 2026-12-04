@@ -106,6 +106,18 @@ check_header "GET /health response does not carry an X-Cache-Status header" \
 # it first in the plugin pipeline, confirmed live: a 429 response carries no
 # X-Cache-Status header). The loop bounds and the final rejected request are
 # both driven by RATE_LIMIT above, not restated as separate hardcoded numbers.
+#
+# Kong counts per clock minute, so a sequence that straddles a minute boundary
+# would see its counter reset and wrongly get a 200 on the over-limit request.
+# The sequence takes under a second on Linux CI but ~8s on Windows Git Bash (mostly the
+# app's first database query); if less than WINDOW_MARGIN seconds of the
+# current minute remain, wait for the next one before starting it.
+WINDOW_MARGIN=15
+sec=$((10#$(date +%S)))
+if [ "$sec" -ge $((60 - WINDOW_MARGIN)) ]; then
+  echo "Waiting $((61 - sec))s for a fresh rate-limit window..."
+  sleep $((61 - sec))
+fi
 fetch -H "apikey: $API_KEY" "$BASE_URL/assets"
 check "GET /assets with the correct key returns 200" "200" "$RESP_CODE"
 check_header "GET /assets response (authenticated) carries a Request-Id header" \

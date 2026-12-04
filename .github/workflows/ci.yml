@@ -78,13 +78,9 @@ jobs:
           echo "app did not become healthy behind Kong" >&2
           exit 1
 
-      # The script's rate-limit check needs its requests inside one per-minute
-      # window; start in a fresh minute if fewer than 15s of this one remain.
+      # The script itself waits for a fresh rate-limit window when needed.
       - name: Run gateway smoke tests
-        run: |
-          sec=$((10#$(date +%S)))
-          if [ "$sec" -ge 45 ]; then sleep $((61 - sec)); fi
-          bash kong/test-gateway.sh
+        run: bash kong/test-gateway.sh
 
       - name: Container logs
         if: failure()
